@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deltek PH Fitness — Leg 1 Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #F4F6FC; font-family: 'Figtree', sans-serif; }
+    input[type=number]::-webkit-inner-spin-button { opacity: 1; }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useRef, useEffect } = React;
+
+    // ── Deltek Brand Tokens ──────────────────────────────────────────
+    const D = {
+      NAVY:     "#081581",
+      BLUE:     "#1742F6",
+      TEAL:     "#00B6C3",
+      CHARCOAL: "#3C454E",
+      MAGENTA:  "#C200CC",
+      PURPLE:   "#6D18F1",
+      SKY:      "#3893FF",
+      WHITE:    "#FFFFFF",
+      LIGHT_BG: "#F4F6FC",
+      LIGHT_GR: "#E8EAF0",
+      BLACK:    "#000000",
+    };
+
+    const CATEGORIES = ["5K", "10K", "16K"];
+    const CAT_COLORS = { "5K": D.TEAL, "10K": D.BLUE, "16K": D.PURPLE };
+
+    // ── Helpers ──────────────────────────────────────────────────────
+    function timeToSeconds(hh, mm, ss) {
+      return parseInt(hh) * 3600 + parseInt(mm) * 60 + parseInt(ss);
+    }
+    function fmtTime(hh, mm, ss) {
+      return `${String(hh).padStart(2,"0")}:${String(mm).padStart(2,"0")}:${String(ss).padStart(2,"0")}`;
+    }
+    function parseFmtTime(t) {
+      const [hh,mm,ss] = t.split(":");
+      return timeToSeconds(hh,mm,ss);
+    }
+    function today() {
+      return new Date().toISOString().split("T")[0];
+    }
+
+    // ── Demo seed data ───────────────────────────────────────────────
+    const SEED_ENTRIES = [
+      { id:1,  bibNumber:"EMP-001", category:"5K",  time:"00:24:13", date:"2026-04-10", screenshot:"run_001.jpg", submittedAt:"2026-04-10" },
+      { id:2,  bibNumber:"EMP-002", category:"10K", time:"00:51:42", date:"2026-04-11", screenshot:"run_002.jpg", submittedAt:"2026-04-11" },
+      { id:3,  bibNumber:"EMP-003", category:"16K", time:"01:28:05", date:"2026-04-12", screenshot:"run_003.jpg", submittedAt:"2026-04-12" },
+      { id:4,  bibNumber:"EMP-001", category:"5K",  time:"00:23:55", date:"2026-04-17", screenshot:"run_004.jpg", submittedAt:"2026-04-17" },
+      { id:5,  bibNumber:"EMP-004", category:"10K", time:"00:49:20", date:"2026-04-18", screenshot:"run_005.jpg", submittedAt:"2026-04-18" },
+      { id:6,  bibNumber:"EMP-005", category:"16K", time:"01:35:10", date:"2026-04-19", screenshot:"run_006.jpg", submittedAt:"2026-04-19" },
+      { id:7,  bibNumber:"EMP-006", category:"5K",  time:"00:26:40", date:"2026-05-02", screenshot:"run_007.jpg", submittedAt:"2026-05-02" },
+      { id:8,  bibNumber:"EMP-007", category:"10K", time:"00:55:15", date:"2026-05-03", screenshot:"run_008.jpg", submittedAt:"2026-05-03" },
+      { id:9,  bibNumber:"EMP-008", category:"16K", time:"01:22:33", date:"2026-05-10", screenshot:"run_009.jpg", submittedAt:"2026-05-10" },
+      { id:10, bibNumber:"EMP-002", category:"5K",  time:"00:22:10", date:"2026-05-15", screenshot:"run_010.jpg", submittedAt:"2026-05-15" },
+    ];
+
+    // ── Toast ────────────────────────────────────────────────────────
+    function Toast({ msg, onClose }) {
+      useEffect(() => { const t = setTimeout(onClose, 3200); return () => clearTimeout(t); }, []);
+      return (
+        <div style={{
+          position:"fixed", bottom:32, right:32, zIndex:9999,
+          background:D.TEAL, color:D.WHITE, borderRadius:10,
+          padding:"14px 24px", fontFamily:"Figtree,sans-serif",
+          fontWeight:600, fontSize:15, boxShadow:"0 8px 32px rgba(0,0,0,0.18)",
+          animation:"slideUp .3s ease", display:"flex", alignItems:"center", gap:10,
+        }}>
+          <span style={{fontSize:20}}>✓</span> {msg}
+        </div>
+      );
+    }
+
+    // ══════════════════════════════════════════════════════════════════
+    // SUBMISSION FORM
+    // ══════════════════════════════════════════════════════════════════
+    function SubmissionForm({ onSubmit }) {
+      const [bibNumber,     setBibNumber]     = useState("");
+      const [category,      setCategory]      = useState("");
+      const [hh,            setHh]            = useState("00");
+      const [mm,            setMm]            = useState("00");
+      const [ss,            setSs]            = useState("00");
+      const [runDate,       setRunDate]       = useState(today());
+      const [screenshot,    setScreenshot]    = useState(null);
+      const [screenshotName,setScreenshotName]= useState("");
+      const [errors,        setErrors]        = useState({});
+      const [submitting,    setSubmitting]    = useState(false);
+      const fileRef = useRef();
+
+      function validate() {
+        const e = {};
+        if (!bibNumber.trim())                       e.bibNumber = "Bib / Employee number is required.";
+        if (!category)                               e.category  = "Please select a run category.";
+        if (timeToSeconds(hh||0,mm||0,ss||0) <= 0)  e.time      = "Please enter a valid finish time.";
+        if (!runDate)                                e.runDate   = "Run date is required.";
+        if (!screenshot)                             e.screenshot= "Please upload your run screenshot.";
+        return e;
+      }
+
+      function handleFile(e) {
+        const f = e.target.files[0];
+        if (f) { setScreenshot(f); setScreenshotName(f.name); setErrors(p=>({...p,screenshot:undefined})); }
+      }
+
+      function pad(v)      { return String(v).replace(/\D/g,"").slice(0,2).padStart(2,"0"); }
+      function clamp(v,max){ return Math.min(parseInt(v||0), max); }
+
+      async function handleSubmit(e) {
+        e.preventDefault();
+        const errs = validate();
+        if (Object.keys(errs).length) { setErrors(errs); return; }
+        setSubmitting(true);
+        await new Promise(r => setTimeout(r, 900));
+        onSubmit({
+          bibNumber: bibNumber.trim().toUpperCase(),
+          category,
+          time: fmtTime(hh, mm, ss),
+          date: runDate,
+          screenshot: screenshotName,
+        });
+        setBibNumber(""); setCategory(""); setHh("00"); setMm("00"); setSs("00");
+        setRunDate(today()); setScreenshot(null); setScreenshotName(""); setErrors({});
+        setSubmitting(false);
+      }
+
+      const fieldStyle = err => ({
+        width:"100%", padding:"11px 14px", borderRadius:8,
+        border:`1.5px solid ${err ? D.MAGENTA : D.LIGHT_GR}`,
+        fontFamily:"Figtree,sans-serif", fontSize:15, color:D.CHARCOAL,
+        background:D.WHITE, outline:"none", boxSizing:"border-box", transition:"border .2s",
+      });
+      const labelStyle = {
+        fontFamily:"Figtree,sans-serif", fontWeight:600, fontSize:13,
+        color:D.CHARCOAL, display:"block", marginBottom:6, letterSpacing:.3,
+      };
+      const errStyle = { color:D.MAGENTA, fontSize:12, marginTop:4, fontFamily:"Figtree,sans-serif" };
+
+      return (
+        <div style={{ maxWidth:560, margin:"0 auto" }}>
+          <div style={{ background:D.WHITE, borderRadius:16, boxShadow:"0 4px 32px rgba(8,21,129,.10)", overflow:"hidden" }}>
+
+            {/* Card Header */}
+            <div style={{ background:D.NAVY, padding:"28px 32px 22px" }}>
+              <div style={{ fontFamily:"Figtree,sans-serif", color:D.TEAL, fontSize:11, fontWeight:700, letterSpacing:3, textTransform:"uppercase", marginBottom:6 }}>
+                Deltek PH Fitness Challenge
+              </div>
+              <div style={{ fontFamily:"Figtree,sans-serif", color:D.WHITE, fontSize:22, fontWeight:800, letterSpacing:.5 }}>
+                Leg 1 — Run Submission
+              </div>
+              <div style={{ marginTop:10, height:2, width:48, background:D.TEAL, borderRadius:2 }} />
+            </div>
+
+            <form onSubmit={handleSubmit} style={{ padding:"28px 32px 32px" }}>
+
+              {/* Bib Number */}
+              <div style={{ marginBottom:20 }}>
+                <label style={labelStyle}>BIB NUMBER (Employee ID)</label>
+                <input type="text" placeholder="e.g. EMP-12345"
+                  value={bibNumber}
+                  onChange={e=>{ setBibNumber(e.target.value); setErrors(p=>({...p,bibNumber:undefined})); }}
+                  style={fieldStyle(errors.bibNumber)} />
+                {errors.bibNumber && <div style={errStyle}>{errors.bibNumber}</div>}
+              </div>
+
+              {/* Category */}
+              <div style={{ marginBottom:20 }}>
+                <label style={labelStyle}>RUN CATEGORY</label>
+                <div style={{ display:"flex", gap:10 }}>
+                  {CATEGORIES.map(c => (
+                    <button type="button" key={c}
+                      onClick={()=>{ setCategory(c); setErrors(p=>({...p,category:undefined})); }}
+                      style={{
+                        flex:1, padding:"12px 0", borderRadius:8,
+                        border:`2px solid ${category===c ? CAT_COLORS[c] : D.LIGHT_GR}`,
+                        background: category===c ? CAT_COLORS[c]+"18" : D.WHITE,
+                        color: category===c ? CAT_COLORS[c] : D.CHARCOAL,
+                        fontFamily:"Figtree,sans-serif", fontWeight:700, fontSize:16,
+                        cursor:"pointer", transition:"all .18s",
+                      }}>{c}</button>
+                  ))}
+                </div>
+                {errors.category && <div style={errStyle}>{errors.category}</div>}
+              </div>
+
+              {/* Time */}
+              <div style={{ marginBottom:20 }}>
+                <label style={labelStyle}>FINISH TIME (hh : mm : ss)</label>
+                <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                  {[
+                    { val:hh, set:setHh, max:23, label:"HH" },
+                    { val:mm, set:setMm, max:59, label:"MM" },
+                    { val:ss, set:setSs, max:59, label:"SS" },
+                  ].map(({ val, set, max, label }, i) => (
+                    <div key={label} style={{ display:"flex", alignItems:"center", gap:8 }}>
+                      {i > 0 && <span style={{ fontSize:22, fontWeight:700, color:D.CHARCOAL, lineHeight:1 }}>:</span>}
+                      <div style={{ textAlign:"center" }}>
+                        <input type="number" min="0" max={max} value={val}
+                          onChange={e=>{ set(String(clamp(e.target.value,max)).padStart(2,"0")); setErrors(p=>({...p,time:undefined})); }}
+                          onBlur={e=>set(pad(e.target.value))}
+                          style={{ ...fieldStyle(errors.time), width:68, textAlign:"center", fontSize:22, fontWeight:700, padding:"9px 4px", letterSpacing:1 }} />
+                        <div style={{ fontSize:10, color:"#9aa0aa", fontFamily:"Figtree,sans-serif", marginTop:2, letterSpacing:.5 }}>{label}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {errors.time && <div style={errStyle}>{errors.time}</div>}
+              </div>
+
+              {/* Run Date */}
+              <div style={{ marginBottom:20 }}>
+                <label style={labelStyle}>RUN DATE</label>
+                <input type="date" value={runDate}
+                  onChange={e=>{ setRunDate(e.target.value); setErrors(p=>({...p,runDate:undefined})); }}
+                  style={fieldStyle(errors.runDate)} />
+                {errors.runDate && <div style={errStyle}>{errors.runDate}</div>}
+              </div>
+
+              {/* Screenshot */}
+              <div style={{ marginBottom:28 }}>
+                <label style={labelStyle}>RUN SCREENSHOT</label>
+                <div onClick={()=>fileRef.current.click()} style={{
+                  border:`2px dashed ${errors.screenshot ? D.MAGENTA : screenshot ? D.TEAL : D.LIGHT_GR}`,
+                  borderRadius:10, padding:"22px 16px", textAlign:"center", cursor:"pointer",
+                  background: screenshot ? D.TEAL+"0d" : D.LIGHT_BG, transition:"all .18s",
+                }}>
+                  <div style={{ fontSize:28, marginBottom:6 }}>{screenshot ? "📎" : "📷"}</div>
+                  <div style={{ fontFamily:"Figtree,sans-serif", fontSize:14, color:screenshot?D.TEAL:D.CHARCOAL, fontWeight:600 }}>
+                    {screenshot ? screenshotName : "Click to upload your run screenshot"}
+                  </div>
+                  <div style={{ fontFamily:"Figtree,sans-serif", fontSize:12, color:"#9aa0aa", marginTop:4 }}>
+                    PNG, JPG, HEIC up to 10MB
+                  </div>
+                </div>
+                <input ref={fileRef} type="file" accept="image/*" style={{ display:"none" }} onChange={handleFile} />
+                {errors.screenshot && <div style={errStyle}>{errors.screenshot}</div>}
+              </div>
+
+              {/* Submit */}
+              <button type="submit" disabled={submitting} style={{
+                width:"100%", padding:"14px", borderRadius:10, border:"none",
+                background: submitting ? D.CHARCOAL : D.BLUE,
+                color:D.WHITE, fontFamily:"Figtree,sans-serif", fontWeight:800,
+                fontSize:16, cursor:submitting?"not-allowed":"pointer",
+                letterSpacing:.5, transition:"background .2s",
+              }}>
+                {submitting ? "Submitting…" : "Submit Run →"}
+              </button>
+
+              <div style={{ marginTop:16, textAlign:"center", fontFamily:"Figtree,sans-serif", fontSize:12, color:"#9aa0aa" }}>
+                Your submission will be reviewed by the Fitness Challenge committee.
+              </div>
+            </form>
+          </div>
+        </div>
+      );
+    }
+
+    // ══════════════════════════════════════════════════════════════════
+    // DASHBOARD
+    // ══════════════════════════════════════════════════════════════════
+    function Dashboard({ entries }) {
+      const [filterCat, setFilterCat] = useState("All");
+      const [search,    setSearch]    = useState("");
+      const [sortBy,    setSortBy]    = useState("date");
+      const [sortDir,   setSortDir]   = useState("desc");
+
+      const leaders = CATEGORIES.map(cat => {
+        const ce = entries.filter(e => e.category === cat);
+        if (!ce.length) return { cat, leader:null, count:0 };
+        const best = ce.reduce((a,b) => parseFmtTime(a.time) < parseFmtTime(b.time) ? a : b);
+        return { cat, leader:best, count:ce.length };
+      });
+
+      const uniqueRunners = CATEGORIES.reduce((acc,cat) => {
+        acc[cat] = new Set(entries.filter(e=>e.category===cat).map(e=>e.bibNumber)).size;
+        return acc;
+      }, {});
+
+      const visible = entries
+        .filter(e => (filterCat==="All" || e.category===filterCat) &&
+                     e.bibNumber.toLowerCase().includes(search.toLowerCase()))
+        .sort((a,b) => {
+          let cmp = 0;
+          if      (sortBy==="time")     cmp = parseFmtTime(a.time) - parseFmtTime(b.time);
+          else if (sortBy==="bib")      cmp = a.bibNumber.localeCompare(b.bibNumber);
+          else if (sortBy==="date")     cmp = a.date.localeCompare(b.date);
+          else if (sortBy==="category") cmp = a.category.localeCompare(b.category);
+          return sortDir==="asc" ? cmp : -cmp;
+        });
+
+      function toggleSort(col) {
+        if (sortBy===col) setSortDir(d => d==="asc"?"desc":"asc");
+        else { setSortBy(col); setSortDir("asc"); }
+      }
+
+      const thStyle = col => ({
+        padding:"12px 14px", fontFamily:"Figtree,sans-serif", fontWeight:700,
+        fontSize:12, letterSpacing:.8, textTransform:"uppercase",
+        color: sortBy===col ? D.TEAL : D.CHARCOAL,
+        cursor:"pointer", userSelect:"none", whiteSpace:"nowrap",
+        borderBottom:`2px solid ${D.LIGHT_GR}`, background:"#F8F9FF",
+      });
+      const tdStyle = {
+        padding:"13px 14px", fontFamily:"Figtree,sans-serif", fontSize:14,
+        color:D.CHARCOAL, borderBottom:`1px solid ${D.LIGHT_GR}`,
+      };
+
+      return (
+        <div>
+          {/* Leader Podium */}
+          <div style={{ marginBottom:28 }}>
+            <div style={{ fontFamily:"Figtree,sans-serif", fontWeight:800, fontSize:18, color:D.NAVY, marginBottom:16 }}>
+              🏆 Current Leaders — Leg 1
+            </div>
+            <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16 }}>
+              {leaders.map(({ cat, leader, count }) => (
+                <div key={cat} style={{
+                  background:D.WHITE, borderRadius:14, overflow:"hidden",
+                  boxShadow:"0 2px 16px rgba(8,21,129,.08)",
+                  borderTop:`4px solid ${CAT_COLORS[cat]}`,
+                }}>
+                  <div style={{ padding:"16px 18px 14px" }}>
+                    <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:10 }}>
+                      <span style={{
+                        background:CAT_COLORS[cat]+"18", color:CAT_COLORS[cat],
+                        fontFamily:"Figtree,sans-serif", fontWeight:800, fontSize:13,
+                        padding:"4px 12px", borderRadius:20, letterSpacing:.5,
+                      }}>{cat}</span>
+                      <span style={{ fontFamily:"Figtree,sans-serif", fontSize:11, color:"#9aa0aa" }}>
+                        {count} entr{count===1?"y":"ies"}
+                      </span>
+                    </div>
+                    {leader ? (
+                      <>
+                        <div style={{ fontFamily:"Figtree,sans-serif", fontSize:28, fontWeight:900, color:D.NAVY, letterSpacing:1 }}>
+                          {leader.time}
+                        </div>
+                        <div style={{ marginTop:6, fontFamily:"Figtree,sans-serif", fontSize:13, fontWeight:700, color:CAT_COLORS[cat] }}>
+                          {leader.bibNumber}
+                        </div>
+                        <div style={{ fontFamily:"Figtree,sans-serif", fontSize:11, color:"#9aa0aa", marginTop:2 }}>
+                          Run on {leader.date}
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ fontFamily:"Figtree,sans-serif", fontSize:13, color:"#9aa0aa", marginTop:10 }}>
+                        No entries yet
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ background:CAT_COLORS[cat]+"12", padding:"8px 18px", borderTop:`1px solid ${CAT_COLORS[cat]}22` }}>
+                    <span style={{ fontFamily:"Figtree,sans-serif", fontSize:11, color:CAT_COLORS[cat], fontWeight:700, letterSpacing:.5 }}>
+                      {uniqueRunners[cat]} unique runner{uniqueRunners[cat]!==1?"s":""}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Stats Row */}
+          <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:14, marginBottom:28 }}>
+            {[
+              { label:"Total Submissions", value:entries.length,       color:D.NAVY   },
+              { label:"5K Runners",        value:uniqueRunners["5K"],  color:D.TEAL   },
+              { label:"10K Runners",       value:uniqueRunners["10K"], color:D.BLUE   },
+              { label:"16K Runners",       value:uniqueRunners["16K"], color:D.PURPLE },
+            ].map(s => (
+              <div key={s.label} style={{
+                background:D.WHITE, borderRadius:12, padding:"16px 18px",
+                boxShadow:"0 2px 12px rgba(8,21,129,.07)", borderLeft:`4px solid ${s.color}`,
+              }}>
+                <div style={{ fontFamily:"Figtree,sans-serif", fontSize:30, fontWeight:900, color:s.color }}>{s.value}</div>
+                <div style={{ fontFamily:"Figtree,sans-serif", fontSize:12, color:D.CHARCOAL, marginTop:4 }}>{s.label}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Table Controls */}
+          <div style={{ display:"flex", gap:12, alignItems:"center", marginBottom:14, flexWrap:"wrap" }}>
+            <input placeholder="Search by Bib…" value={search} onChange={e=>setSearch(e.target.value)}
+              style={{
+                padding:"9px 14px", borderRadius:8, border:`1.5px solid ${D.LIGHT_GR}`,
+                fontFamily:"Figtree,sans-serif", fontSize:14, outline:"none", width:180,
+              }} />
+            <div style={{ display:"flex", gap:8 }}>
+              {["All",...CATEGORIES].map(c=>(
+                <button key={c} onClick={()=>setFilterCat(c)} style={{
+                  padding:"8px 16px", borderRadius:20, border:"none", cursor:"pointer",
+                  fontFamily:"Figtree,sans-serif", fontWeight:700, fontSize:13,
+                  background: filterCat===c ? (c==="All"?D.NAVY:CAT_COLORS[c]) : D.LIGHT_GR,
+                  color: filterCat===c ? D.WHITE : D.CHARCOAL, transition:"all .15s",
+                }}>{c}</button>
+              ))}
+            </div>
+            <div style={{ marginLeft:"auto", fontFamily:"Figtree,sans-serif", fontSize:12, color:"#9aa0aa" }}>
+              {visible.length} record{visible.length!==1?"s":""}
+            </div>
+          </div>
+
+          {/* Table */}
+          <div style={{ background:D.WHITE, borderRadius:14, overflow:"hidden", boxShadow:"0 2px 16px rgba(8,21,129,.08)" }}>
+            <div style={{ overflowX:"auto" }}>
+              <table style={{ width:"100%", borderCollapse:"collapse" }}>
+                <thead>
+                  <tr>
+                    {[
+                      { col:"bib",        label:"Bib / Employee" },
+                      { col:"category",   label:"Category" },
+                      { col:"time",       label:"Finish Time" },
+                      { col:"date",       label:"Run Date" },
+                      { col:"screenshot", label:"Screenshot", noSort:true },
+                    ].map(h => (
+                      <th key={h.col} style={thStyle(h.col)} onClick={()=>!h.noSort&&toggleSort(h.col)}>
+                        {h.label}
+                        {!h.noSort && sortBy===h.col && <span style={{ marginLeft:4 }}>{sortDir==="asc"?"↑":"↓"}</span>}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.length===0 ? (
+                    <tr><td colSpan={5} style={{ ...tdStyle, textAlign:"center", padding:32, color:"#9aa0aa" }}>No entries found.</td></tr>
+                  ) : visible.map((e, i) => {
+                    const catEntries = entries.filter(x=>x.category===e.category);
+                    const catBest = catEntries.reduce((a,b)=>parseFmtTime(a.time)<parseFmtTime(b.time)?a:b, catEntries[0]);
+                    return (
+                      <tr key={e.id} style={{ background: i%2===0 ? D.WHITE : "#F8F9FF" }}>
+                        <td style={{ ...tdStyle, fontWeight:700, color:D.NAVY }}>{e.bibNumber}</td>
+                        <td style={tdStyle}>
+                          <span style={{
+                            background:CAT_COLORS[e.category]+"18", color:CAT_COLORS[e.category],
+                            padding:"3px 11px", borderRadius:20, fontWeight:700, fontSize:13,
+                          }}>{e.category}</span>
+                        </td>
+                        <td style={{ ...tdStyle, fontFamily:"monospace", fontWeight:700, fontSize:15, color:D.CHARCOAL }}>
+                          {e.time}
+                          {catBest?.id===e.id && <span style={{ marginLeft:6, fontSize:14 }} title="Category best time">🥇</span>}
+                        </td>
+                        <td style={tdStyle}>{e.date}</td>
+                        <td style={tdStyle}>
+                          {e.screenshot
+                            ? <span style={{ display:"inline-flex", alignItems:"center", gap:5, color:D.TEAL, fontWeight:600, fontSize:13 }}>📎 {e.screenshot}</span>
+                            : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ══════════════════════════════════════════════════════════════════
+    // APP ROOT
+    // ══════════════════════════════════════════════════════════════════
+    function App() {
+      const [tab,     setTab]     = useState("form");
+      const [entries, setEntries] = useState(SEED_ENTRIES);
+      const [nextId,  setNextId]  = useState(SEED_ENTRIES.length + 1);
+      const [toast,   setToast]   = useState(null);
+
+      function handleSubmit(data) {
+        const entry = { id:nextId, ...data, submittedAt:today() };
+        setEntries(prev => [...prev, entry]);
+        setNextId(n => n+1);
+        setToast("Run submitted successfully!");
+        setTab("dashboard");
+      }
+
+      return (
+        <div style={{ minHeight:"100vh", background:D.LIGHT_BG }}>
+
+          {/* Top Nav */}
+          <div style={{ background:D.NAVY, padding:"0 32px" }}>
+            <div style={{ maxWidth:1100, margin:"0 auto", display:"flex", alignItems:"center" }}>
+              <div style={{ paddingRight:32, paddingTop:16, paddingBottom:16 }}>
+                <div style={{ fontFamily:"Figtree,sans-serif", fontWeight:900, color:D.WHITE, fontSize:22, letterSpacing:-0.5 }}>deltek</div>
+                <div style={{ fontFamily:"Figtree,sans-serif", color:D.TEAL, fontSize:9, letterSpacing:3, fontWeight:700, textTransform:"uppercase", marginTop:-2 }}>Speed. Clarity. Control.</div>
+              </div>
+              <div style={{ width:1, height:40, background:"rgba(255,255,255,.15)", marginRight:24 }} />
+              <div style={{ fontFamily:"Figtree,sans-serif", color:D.WHITE, fontSize:15, fontWeight:600, flex:1 }}>PH Fitness Challenge — Leg 1</div>
+              <div style={{ display:"flex" }}>
+                {[
+                  { key:"form",      label:"📝  Submit Run" },
+                  { key:"dashboard", label:"📊  Dashboard" },
+                ].map(t => (
+                  <button key={t.key} onClick={()=>setTab(t.key)} style={{
+                    padding:"20px 22px", border:"none", cursor:"pointer", background:"transparent",
+                    fontFamily:"Figtree,sans-serif", fontWeight:700, fontSize:14,
+                    color: tab===t.key ? D.WHITE : "rgba(255,255,255,.5)",
+                    borderBottom: tab===t.key ? `3px solid ${D.TEAL}` : "3px solid transparent",
+                    transition:"all .18s",
+                  }}>{t.label}</button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Sub-header */}
+          <div style={{ background:D.NAVY, borderTop:"1px solid rgba(255,255,255,.07)", padding:"10px 32px" }}>
+            <div style={{ maxWidth:1100, margin:"0 auto", display:"flex", gap:20 }}>
+              {[
+                { label:"Event",      value:"Leg 1 — 3 Month Challenge" },
+                { label:"Period",     value:"Apr – Jun 2026" },
+                { label:"Categories",value:"5K · 10K · 16K" },
+              ].map(i => (
+                <div key={i.label} style={{ display:"flex", gap:8, alignItems:"center" }}>
+                  <span style={{ fontFamily:"Figtree,sans-serif", fontSize:11, color:"rgba(255,255,255,.4)", letterSpacing:.5, textTransform:"uppercase" }}>{i.label}:</span>
+                  <span style={{ fontFamily:"Figtree,sans-serif", fontSize:12, color:D.TEAL, fontWeight:700 }}>{i.value}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Content */}
+          <div style={{ maxWidth:1100, margin:"0 auto", padding:"36px 32px" }}>
+            {tab==="form"
+              ? <SubmissionForm onSubmit={handleSubmit} />
+              : <Dashboard entries={entries} />}
+          </div>
+
+          {/* Footer */}
+          <div style={{ borderTop:`1px solid ${D.LIGHT_GR}`, padding:"18px 32px", marginTop:20 }}>
+            <div style={{ maxWidth:1100, margin:"0 auto", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+              <span style={{ fontFamily:"Figtree,sans-serif", fontSize:12, color:"#9aa0aa" }}>© 2026 Deltek, Inc. · PH Fitness Challenge</span>
+              <span style={{ fontFamily:"Figtree,sans-serif", fontSize:11, color:D.TEAL, fontWeight:700, letterSpacing:2, textTransform:"uppercase" }}>Speed. Clarity. Control.</span>
+            </div>
+          </div>
+
+          {toast && <Toast msg={toast} onClose={()=>setToast(null)} />}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
